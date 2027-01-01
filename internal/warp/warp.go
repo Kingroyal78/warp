@@ -142,7 +142,10 @@ func register(ctx context.Context) (*config.Config, error) {
 }
 
 // Tunnel implements socks.Egress on top of the WARP tunnel.
-type Tunnel struct{ net *netstack.Net }
+type Tunnel struct {
+	net    *netstack.Net
+	v4, v6 netip.Addr // our addresses inside the tunnel
+}
 
 // Start brings the tunnel up in the background and keeps it connected until
 // ctx is done. http2 uses TCP instead of QUIC to reach Cloudflare.
@@ -166,15 +169,15 @@ func Start(ctx context.Context, dev *config.Config, dns []netip.Addr, http2 bool
 		endpoint = net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, port))
 	}
 
-	var local []netip.Addr
-	for _, s := range []string{dev.IPv4, dev.IPv6} {
-		ip, err := netip.ParseAddr(s)
-		if err != nil {
-			return nil, fmt.Errorf("tunnel address: %w", err)
-		}
-		local = append(local, ip)
+	v4, err := netip.ParseAddr(dev.IPv4)
+	if err != nil {
+		return nil, fmt.Errorf("tunnel address: %w", err)
 	}
-	tun, tnet, err := netstack.CreateNetTUN(local, dns, mtu)
+	v6, err := netip.ParseAddr(dev.IPv6)
+	if err != nil {
+		return nil, fmt.Errorf("tunnel address: %w", err)
+	}
+	tun, tnet, err := netstack.CreateNetTUN([]netip.Addr{v4, v6}, dns, mtu)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +192,7 @@ func Start(ctx context.Context, dev *config.Config, dns []netip.Addr, http2 bool
 		AlwaysReconnect: true,
 		UseHTTP2:        http2,
 	})
-	return &Tunnel{tnet}, nil
+	return &Tunnel{net: tnet, v4: v4, v6: v6}, nil
 }
 
 func tlsConfig(dev *config.Config) (*tls.Config, error) {
@@ -228,9 +231,10 @@ func (t *Tunnel) DialTCP(ctx context.Context, hostport string) (net.Conn, error)
 }
 
 func (t *Tunnel) ListenUDP(v6 bool) (net.PacketConn, error) {
-	ip := netip.IPv4Unspecified()
+	// The userspace stack cannot send from the unspecified address.
+	ip := t.v4
 	if v6 {
-		ip = netip.IPv6Unspecified()
+		ip = t.v6
 	}
 	return t.net.ListenUDPAddrPort(netip.AddrPortFrom(ip, 0))
 }
