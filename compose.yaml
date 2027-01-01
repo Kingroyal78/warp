@@ -1,0 +1,22 @@
+services:
+  warp:
+    image: ghcr.io/kingroyal78/warp:latest
+    restart: unless-stopped
+    environment:
+      WARP_ACCEPT_TOS: ${WARP_ACCEPT_TOS:-}
+      SOCKS_PORT: ${SOCKS_PORT:-1080}
+      SOCKS_USER: ${SOCKS_USER:-}
+      SOCKS_PASS: ${SOCKS_PASS:-}
+      ADVERTISE_ADDR: ${ADVERTISE_ADDR:-}
+      WARP_HTTP2: ${WARP_HTTP2:-false}
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${SOCKS_PORT:-1080}:${SOCKS_PORT:-1080}/tcp"
+      - "${BIND_IP:-127.0.0.1}:${SOCKS_PORT:-1080}:${SOCKS_PORT:-1080}/udp"
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  data:
